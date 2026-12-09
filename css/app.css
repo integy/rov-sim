@@ -64,12 +64,15 @@ button { font-family: inherit; cursor: pointer; }
 .lv.active.done::after { color: #04121a; }
 
 .cam-group { display: flex; gap: 4px; }
-.cam {
+.cam,
+  .flowbtn {
   background: transparent; border: 1px solid var(--line); color: var(--dim);
   border-radius: 7px; padding: 5px 9px; font-size: 11px;
 }
-.cam:hover { color: var(--ink); border-color: #2c5f78; }
-.cam.on { color: var(--accent); border-color: var(--accent); }
+.cam:hover,
+.flowbtn:hover { color: var(--ink); border-color: #2c5f78; }
+.cam.on,
+.flowbtn.on { color: var(--accent); border-color: var(--accent); }
 
 /* ---------- layout ---------- */
 .layout {

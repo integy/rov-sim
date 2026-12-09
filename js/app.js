@@ -136,6 +136,7 @@ function loadLevel(i, keepProgress = true) {
   state.rov.reset(lv.start);
 
   scene.loadWorld(lv, state.rov);
+  scene.setFlowVisible($('flowBtn').classList.contains('on'));
   renderPills();
   renderMission();
   setStatus('待命', '');
@@ -401,6 +402,12 @@ $('clearBtn').onclick = () => {
 };
 $('speedSel').onchange = (e) => { state.speed = Number(e.target.value); };
 
+$('flowBtn').onclick = () => {
+  const on = !$('flowBtn').classList.contains('on');
+  $('flowBtn').classList.toggle('on', on);
+  scene.setFlowVisible(on);
+};
+
 document.querySelectorAll('.cam').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('.cam').forEach((x) => x.classList.remove('on'));
@@ -466,6 +473,11 @@ window.__sim = {
     canvas: [scene.renderer.domElement.width, scene.renderer.domElement.height],
   }),
   view: () => scene.getView(),
+  flow: () => scene.flowStats(),
+  setFlow: (on) => {
+    scene.setFlowVisible(on);
+    $('flowBtn').classList.toggle('on', !!on);
+  },
   teleport: (x, y, z, h = 0) => {
     state.rov.pos.x = x; state.rov.pos.y = y; state.rov.pos.z = z;
     state.rov.vel.x = state.rov.vel.y = state.rov.vel.z = 0;

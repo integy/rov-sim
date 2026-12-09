@@ -106,6 +106,8 @@ export function buildScene(canvas) {
   let tether = null;
   let gateMats = [];
   let props = [];
+  let flowGroup = null;
+  const flowArrows = [];
 
   // ---- ROV model -----------------------------------------------------
   const rovModel = new THREE.Group();
@@ -247,6 +249,15 @@ export function buildScene(canvas) {
     gateMats = [];
     if (bubbles) { scene.remove(bubbles); bubbles.geometry.dispose(); bubbles.material.dispose(); bubbles = null; }
     if (tether) { scene.remove(tether); tether.geometry.dispose(); tether.material.dispose(); tether = null; }
+    if (flowGroup) {
+      flowGroup.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose?.();
+      });
+      scene.remove(flowGroup);
+      flowGroup = null;
+    }
+    flowArrows.length = 0;
   }
 
   function buildObstacles(world) {
@@ -320,6 +331,94 @@ export function buildScene(canvas) {
     scene.add(tether);
   }
 
+  // ---- current arrows -------------------------------------------------
+  // A drifting cloud of arrows that shows where the water is going and how
+  // fast — direction and colour come from the same CurrentField the ROV feels.
+  const FLOW_N = 56;
+  const CALM = new THREE.Color(0x49e0d0);
+  const FAST = new THREE.Color(0xffa45c);
+  const flowTmpColor = new THREE.Color();
+
+  function flowColor(speed) {
+    return flowTmpColor.copy(CALM).lerp(FAST, THREE.MathUtils.clamp((speed - 0.12) / 0.85, 0, 1));
+  }
+
+  function buildFlowArrows(level) {
+    flowGroup = new THREE.Group();
+    flowGroup.renderOrder = 2;
+    scene.add(flowGroup);
+    let seed = 7919 + level.id * 131;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (let i = 0; i < FLOW_N; i++) {
+      const arrow = new THREE.ArrowHelper(
+        new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0x49e0d0, 0.36, 0.22);
+      arrow.line.material.transparent = true;
+      arrow.line.material.opacity = 0.5;
+      arrow.line.material.depthWrite = false;
+      arrow.cone.material.transparent = true;
+      arrow.cone.material.opacity = 0.72;
+      arrow.cone.material.depthWrite = false;
+      arrow.position.set((rnd() - 0.5) * 56, -1.6 - rnd() * 9.4, -4 + rnd() * 78);
+      arrow.userData.phase = rnd() * Math.PI * 2;
+      flowGroup.add(arrow);
+      flowArrows.push(arrow);
+    }
+  }
+
+  let flowClock = 0;
+
+  function updateFlow(dt, rov, t) {
+    if (!flowGroup || !flowGroup.visible || !flowArrows.length) return;
+    flowClock += dt;
+    if (flowClock < 0.07) return;          // ~14 Hz is plenty for visuals
+    flowClock = 0;
+    const field = rov.currentField;
+    const dir = new THREE.Vector3();
+    for (const a of flowArrows) {
+      const p = a.position;
+      const c = field.sample(t + p.x * 0.01, p.x, p.z);
+      const sp = Math.hypot(c.x, c.z);
+      dir.set(c.x, 0, c.z);
+      if (sp > 1e-4) dir.normalize(); else dir.set(0, 0, 1);
+      a.setDirection(dir);
+      a.setLength(0.55 + sp * 2.3, 0.3 + sp * 0.2, 0.2 + sp * 0.12);
+      a.setColor(flowColor(sp));
+      a.userData.dx = c.x; a.userData.dz = c.z; a.userData.sp = sp;
+      // drift with the water so the field looks alive
+      p.x += c.x * dt * 1.6;
+      p.z += c.z * dt * 1.6;
+      p.y += Math.sin(t * 0.7 + a.userData.phase) * 0.02;
+      if (p.x > 28) p.x -= 56; else if (p.x < -28) p.x += 56;
+      if (p.z > 74) p.z -= 78; else if (p.z < -4) p.z += 78;
+    }
+  }
+
+  function setFlowVisible(on) {
+    if (flowGroup) flowGroup.visible = !!on;
+  }
+
+  function flowStats() {
+    const n = flowArrows.length;
+    if (!n) return { count: 0, visible: false };
+    let sx = 0, sz = 0, sp = 0;
+    for (const a of flowArrows) {
+      sx += a.userData.dx || 0; sz += a.userData.dz || 0; sp += a.userData.sp || 0;
+    }
+    const dir = (Math.atan2(sx / n, sz / n) * 180) / Math.PI;
+    const first = flowArrows[0];
+    return {
+      count: n,
+      visible: !!flowGroup?.visible,
+      avgSpeed: +(sp / n).toFixed(3),
+      avgDir: +(((dir % 360) + 360) % 360).toFixed(1),
+      first: [+first.position.x.toFixed(2), +first.position.y.toFixed(2), +first.position.z.toFixed(2)],
+      firstSpeed: +(first.userData.sp || 0).toFixed(3),
+    };
+  }
+
   // ---- per-level setup ----------------------------------------------
   function loadWorld(level, rov) {
     clearWorld();
@@ -329,6 +428,7 @@ export function buildScene(canvas) {
     buildObstacles(level._world);
     buildWaypoints(level);
     buildBubbles(level.id * 977 + 13);
+    buildFlowArrows(level);
     buildTether();
     fog.density = level._world.fog ?? 0.06;
     hemi.intensity = 0.35 + (level._world.ambient ?? 0.5) * 0.9;
@@ -402,6 +502,8 @@ export function buildScene(canvas) {
       }
     }
 
+    updateFlow(dt, rov, bubbleClock);
+
     // ---- camera --------------------------------------------------------
     const b = camMode === 'top' ? { az: 0, ...BASE.top }
       : camMode === 'orbit' ? { az: orbitAz, ...BASE.orbit }
@@ -461,6 +563,7 @@ export function buildScene(canvas) {
   return {
     scene, camera, renderer,
     loadWorld, update, resize, setCameraMode, placeRov, getView,
+    setFlowVisible, flowStats,
     get terrainMesh() { return terrain; },
   };
 }
