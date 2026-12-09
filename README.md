@@ -1,5 +1,7 @@
 # ROV-SIM · 水底機械人編程模擬器
 
+**Live:** https://integy.github.io/rov-sim/
+
 Browser-based ROV programming sim for teaching: Blockly blocks → async program → 3D underwater physics sim with mission objectives.
 
 ## Run
