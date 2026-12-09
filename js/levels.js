@@ -23,7 +23,7 @@ export const LEVELS = [
     concept: 'depth hold（深度閉環）',
     par: 22,
     start: { x: 0, y: -1, z: 0, heading: 0 },
-    world: () => ({ terrain: flat(-14), obstacles: [], current: { x: 0, z: 0 }, fog: 0.06, ambient: 0.5 }),
+    world: () => ({ terrain: flat(-14), obstacles: [], current: { x: 0, z: 0 }, turbulence: 0.12, fog: 0.06, ambient: 0.5 }),
     objectives: [
       { kind: 'depth', value: 5, tol: 0.5, hold: 4, label: '深度 5.0 m ±0.5 維持 4 秒' },
     ],
@@ -36,9 +36,9 @@ export const LEVELS = [
     brief: '保持 5 m 深度，向前穿過 18 m 外、闊 6 m 的閘門。閘柱撞到就任務失敗。',
     hint: '「保持深度 5 m」＋「保持航向 0°」＋「前進」直到過閘。聲納可以話你知距離。',
     concept: 'heading hold + 前向聲納',
-    par: 30,
+    par: 35,
     start: { x: 0, y: -3, z: 0, heading: 0 },
-    world: () => ({ terrain: flat(-12), obstacles: gate(18, 3, 6), current: { x: 0, z: 0 }, fog: 0.06, ambient: 0.5 }),
+    world: () => ({ terrain: flat(-12), obstacles: gate(18, 3, 6), current: { x: 0, z: 0 }, turbulence: 0.15, fog: 0.06, ambient: 0.5 }),
     objectives: [
       { kind: 'depth', value: 5, tol: 0.8, hold: 2, label: '先穩定在 5 m 深度' },
       { kind: 'reach', x: 0, z: 18, r: 3.0, label: '穿過 z = 18 m 的閘門' },
@@ -53,17 +53,17 @@ export const LEVELS = [
     brief: '沿海底 1.5 m 高度飛越 3 道閘（z = 15 / 30 / 45）。海底有礁石，靠聲納避開。',
     hint: '用「保持離底高度 1.5 m」，唔好用固定深度 —— 海底有起伏。',
     concept: 'altitude hold（離底高度）',
-    par: 45,
+    par: 75,
     start: { x: 0, y: -4, z: 0, heading: 0 },
     world: () => ({
       terrain: ridged(-12, 0.9),
       obstacles: [
         ...gate(15, 4, 7), ...gate(30, 4, 7), ...gate(45, 4, 7),
-        { type: 'sphere', cx: 3.4, cy: -10.4, cz: 8, r: 1.5, label: 'rock' },
-        { type: 'sphere', cx: -3.0, cy: -9.9, cz: 24, r: 1.9, label: 'rock' },
-        { type: 'sphere', cx: 2.6, cy: -10.2, cz: 38, r: 1.4, label: 'rock' },
+        { type: 'sphere', cx: 4.8, cy: -10.4, cz: 8, r: 1.5, label: 'rock' },
+        { type: 'sphere', cx: -4.6, cy: -9.9, cz: 24, r: 1.9, label: 'rock' },
+        { type: 'sphere', cx: 4.4, cy: -10.2, cz: 38, r: 1.4, label: 'rock' },
       ],
-      current: { x: 0, z: 0 }, fog: 0.075, ambient: 0.45,
+      current: { x: 0, z: 0 }, turbulence: 0.2, fog: 0.075, ambient: 0.45,
     }),
     objectives: [
       { kind: 'reach', x: 0, z: 15, r: 4.0, altitude: { value: 1.5, tol: 0.7 }, label: '1.5 m 高度通過第一道閘 (z=15)' },
@@ -80,7 +80,7 @@ export const LEVELS = [
     brief: '水濁到睇唔到景物。靠深度、航向同聲納，依次到 3 個座標點。',
     hint: '用「轉至航向」＋「前進」＋「到達 x/z」；深度用「下潛至」。',
     concept: 'dead reckoning / 目標導航',
-    par: 70,
+    par: 95,
     start: { x: 0, y: -3, z: 0, heading: 0 },
     world: () => ({
       terrain: flat(-16),
@@ -88,7 +88,7 @@ export const LEVELS = [
         { type: 'sphere', cx: 6, cy: -10, cz: 12, r: 2.2, label: 'rock' },
         { type: 'sphere', cx: -5, cy: -9, cz: 26, r: 2.4, label: 'rock' },
       ],
-      current: { x: 0, z: 0 }, fog: 0.16, ambient: 0.18,
+      current: { x: 0, z: 0 }, turbulence: 0.22, fog: 0.16, ambient: 0.18,
     }),
     waypoints: [
       { x: 12, z: 20, depth: 6 },
@@ -110,7 +110,7 @@ export const LEVELS = [
     brief: '沿 60 m 輸油管道飛 2 m 高，通過 3 個檢查點。撞到管道即失敗。',
     hint: '管道由 z=10 到 z=70。「保持離底高度 2 m」＋「保持航向 0°」；到尾記住停。',
     concept: '長距離定高、直線保持',
-    par: 85,
+    par: 105,
     start: { x: 0, y: -4, z: 0, heading: 0 },
     world: () => ({
       terrain: (x, z) => -12 + 0.35 * Math.sin(z * 0.09),
@@ -119,7 +119,7 @@ export const LEVELS = [
         { type: 'sphere', cx: 4.2, cy: -10.8, cz: 22, r: 1.3, label: 'rock' },
         { type: 'sphere', cx: -4.4, cy: -10.6, cz: 52, r: 1.5, label: 'rock' },
       ],
-      current: { x: 0.12, z: 0 }, fog: 0.085, ambient: 0.4,
+      current: { x: 0.12, z: 0 }, turbulence: 0.25, fog: 0.085, ambient: 0.4,
     }),
     objectives: [
       { kind: 'reach', x: 0, z: 20, r: 3.0, altitude: { value: 2, tol: 0.8 }, label: '檢查點 1 (z=20)，離底 2 m' },
@@ -133,7 +133,7 @@ export const LEVELS = [
     id: 6,
     name: '海流定點',
     tag: '高級',
-    brief: '0.55 m/s 東向海流。停喺 (0, 25) 半徑 1.5 m 內，深度 6 m ±0.6，維持 8 秒。',
+    brief: '0.55 m/s 東向海流，仲有隨機陣風。停喺 (0, 25) 半徑 1.5 m 內，深度 6 m ±0.6，維持 8 秒。',
     hint: '「保持定點 0 25」會自動頂流；配合「保持深度 6 m」。開環前進一定被吹走。',
     concept: 'station keeping（抗流閉環）',
     par: 45,
@@ -141,7 +141,7 @@ export const LEVELS = [
     world: () => ({
       terrain: flat(-14),
       obstacles: [{ type: 'sphere', cx: 5, cy: -9, cz: 30, r: 1.8, label: 'rock' }],
-      current: { x: 0.55, z: 0 }, fog: 0.1, ambient: 0.35,
+      current: { x: 0.55, z: 0 }, turbulence: 0.3, fog: 0.1, ambient: 0.35,
     }),
     objectives: [
       { kind: 'stay', x: 0, z: 25, r: 1.5, depth: { value: 6, tol: 0.6 }, hold: 8, label: '在 (0, 25)、6 m 深、1.5 m 內停留 8 秒' },

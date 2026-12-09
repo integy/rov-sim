@@ -308,6 +308,8 @@ function updateHUD() {
   const s = r.sonar();
   $('tSonar').textContent = s >= 29.9 ? '—' : s.toFixed(1);
   $('tSpeed').textContent = Math.hypot(r.vel.x, r.vel.z).toFixed(1);
+  $('tCurrent').textContent = r.currentSpeed.toFixed(2);
+  $('tCurrentDir').textContent = Math.round(r.currentDir);
   $('tTime').textContent = r.time.toFixed(1);
 
   // depth bar: surface -> 18 m
@@ -442,6 +444,9 @@ window.__sim = {
     alt: +state.rov.altitude.toFixed(2),
     heading: +state.rov.heading.toFixed(1),
     sonar: +state.rov.sonar().toFixed(2),
+    current: [+state.rov.currentNow.x.toFixed(2), +state.rov.currentNow.z.toFixed(2)],
+    currentSpeed: +state.rov.currentSpeed.toFixed(2),
+    currentDir: +state.rov.currentDir.toFixed(0),
     pos: [+state.rov.pos.x.toFixed(2), +state.rov.pos.y.toFixed(2), +state.rov.pos.z.toFixed(2)],
     objectives: state.mission ? `${state.mission.index}/${LEVELS[state.levelIndex].objectives.length}` : '—',
     done: state.mission?.done || false,
@@ -460,6 +465,7 @@ window.__sim = {
     categories: document.querySelectorAll('.blocklyToolboxCategory').length,
     canvas: [scene.renderer.domElement.width, scene.renderer.domElement.height],
   }),
+  view: () => scene.getView(),
   teleport: (x, y, z, h = 0) => {
     state.rov.pos.x = x; state.rov.pos.y = y; state.rov.pos.z = z;
     state.rov.vel.x = state.rov.vel.y = state.rov.vel.z = 0;

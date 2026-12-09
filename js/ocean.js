@@ -1,6 +1,5 @@
 // Three.js scene: seabed, water, gates, pipeline, rocks, bubbles, ROV model.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const WATER = 0x0a3344;
 
@@ -24,11 +23,53 @@ export function buildScene(canvas) {
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 400);
   camera.position.set(9, -6, -10);
 
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.minDistance = 2.5;
-  controls.maxDistance = 60;
+  // ---- camera rig ----------------------------------------------------
+  // Right-drag orbits around the ROV, wheel zooms, double-click resets.
+  // The rig works in every mode: chase keeps the offset relative to the
+  // ROV's heading, orbit keeps an absolute azimuth, top starts overhead.
+  const view = { yaw: 0, pitch: null, zoom: 1 };
+  const PITCH_MIN = 0.04, PITCH_MAX = 1.48;
+  const BASE = {
+    chase: { pitch: 0.30, radius: 4.6 },
+    orbit: { pitch: 0.42, radius: 9.0 },
+    top: { pitch: 1.42, radius: 16.0 },
+  };
+  let camMode = 'chase';
+  let orbitAz = 0;              // absolute azimuth captured when orbit starts
+  let dragging = false;
+  let lastPx = 0, lastPy = 0;
+  const camTarget = new THREE.Vector3();
+  const worldNow = { terrain: () => -14 };
+
+  const dom = renderer.domElement;
+  dom.addEventListener('contextmenu', (e) => e.preventDefault());
+  dom.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 2) return;   // right button on desktop
+    dragging = true;
+    lastPx = e.clientX; lastPy = e.clientY;
+    try { dom.setPointerCapture(e.pointerId); } catch {}
+    dom.classList.add('orbiting');
+  });
+  dom.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastPx, dy = e.clientY - lastPy;
+    lastPx = e.clientX; lastPy = e.clientY;
+    view.yaw -= dx * 0.006;
+    view.pitch = THREE.MathUtils.clamp(
+      (view.pitch ?? BASE[camMode].pitch) - dy * 0.005, PITCH_MIN, PITCH_MAX);
+  });
+  const endDrag = (e) => {
+    dragging = false;
+    try { dom.releasePointerCapture?.(e.pointerId); } catch {}
+    dom.classList.remove('orbiting');
+  };
+  dom.addEventListener('pointerup', endDrag);
+  dom.addEventListener('pointercancel', endDrag);
+  dom.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    view.zoom = THREE.MathUtils.clamp(view.zoom * Math.exp(e.deltaY * 0.0012), 0.35, 3.5);
+  }, { passive: false });
+  dom.addEventListener('dblclick', () => { view.yaw = 0; view.pitch = null; view.zoom = 1; });
 
   // ---- lighting ------------------------------------------------------
   const hemi = new THREE.HemisphereLight(0x8fd8ff, 0x06222c, 0.85);
@@ -282,6 +323,8 @@ export function buildScene(canvas) {
   // ---- per-level setup ----------------------------------------------
   function loadWorld(level, rov) {
     clearWorld();
+    worldNow.terrain = level._world.terrain;
+    view.yaw = 0; view.pitch = null; view.zoom = 1;
     buildTerrain(level._world);
     buildObstacles(level._world);
     buildWaypoints(level);
@@ -299,7 +342,6 @@ export function buildScene(canvas) {
   }
 
   // ---- frame update --------------------------------------------------
-  const tmp = new THREE.Vector3();
   let bubbleClock = 0;
 
   function update(dt, rov, opts = {}) {
@@ -318,16 +360,21 @@ export function buildScene(canvas) {
       prop.rotation.y += spin;
     }
 
-    // bubbles rise + wrap, gentle lateral sway
+    // bubbles rise and drift with the current
     if (bubbles) {
       bubbleClock += dt;
       const p = bubbles.geometry.attributes.position;
       const sp = bubbles.geometry.userData.speeds;
+      const cur = rov.currentNow || { x: 0, z: 0 };
       for (let i = 0; i < p.count; i++) {
+        const sway = Math.sin(bubbleClock * 0.6 + i) * 0.06;
+        let x = p.getX(i) + (sway + cur.x * 2.5) * dt;
+        let z = p.getZ(i) + cur.z * 2.5 * dt;
         let y = p.getY(i) + sp[i] * dt;
-        let x = p.getX(i) + Math.sin(bubbleClock * 0.6 + i) * 0.06 * dt;
-        if (y > 0) { y = -14 - Math.random() * 2; x = (Math.random() - 0.5) * 70; }
-        p.setY(i, y); p.setX(i, x);
+        if (y > 0) { y = -14 - Math.random() * 2; x = (Math.random() - 0.5) * 70; z = (Math.random() - 0.5) * 90; }
+        if (x > 35) x -= 70; else if (x < -35) x += 70;
+        if (z > 45) z -= 90; else if (z < -45) z += 90;
+        p.setXYZ(i, x, y, z);
       }
       p.needsUpdate = true;
     }
@@ -355,25 +402,25 @@ export function buildScene(canvas) {
       }
     }
 
-    // camera handling
-    if (opts.camera === 'chase') {
-      controls.enabled = false;
-      const back = new THREE.Vector3(-Math.sin(THREE.MathUtils.degToRad(rov.heading)), 0, -Math.cos(THREE.MathUtils.degToRad(rov.heading)));
-      const want = new THREE.Vector3(rov.pos.x, rov.pos.y, rov.pos.z)
-        .add(back.multiplyScalar(4.6))
-        .add(new THREE.Vector3(0, 1.7, 0));
-      camera.position.lerp(want, Math.min(1, dt * 3.2));
-      tmp.set(rov.pos.x, rov.pos.y + 0.2, rov.pos.z);
-      camera.lookAt(tmp);
-    } else if (opts.camera === 'top') {
-      controls.enabled = false;
-      camera.position.lerp(new THREE.Vector3(rov.pos.x, rov.pos.y + 16, rov.pos.z + 0.01), Math.min(1, dt * 3));
-      camera.lookAt(rov.pos.x, rov.pos.y, rov.pos.z);
-    } else {
-      controls.enabled = true;
-      if (opts.followOrbit !== false) controls.target.lerp(new THREE.Vector3(rov.pos.x, rov.pos.y, rov.pos.z), Math.min(1, dt * 4));
-      controls.update();
-    }
+    // ---- camera --------------------------------------------------------
+    const b = camMode === 'top' ? { az: 0, ...BASE.top }
+      : camMode === 'orbit' ? { az: orbitAz, ...BASE.orbit }
+      : { az: THREE.MathUtils.degToRad(rov.heading) + Math.PI, ...BASE.chase };
+    const az = b.az + view.yaw;
+    const pitch = view.pitch ?? b.pitch;
+    const radius = b.radius * view.zoom;
+    camTarget.set(rov.pos.x, rov.pos.y + 0.15, rov.pos.z);
+    const wantX = camTarget.x + Math.sin(az) * Math.cos(pitch) * radius;
+    const wantY = camTarget.y + Math.sin(pitch) * radius;
+    const wantZ = camTarget.z + Math.cos(az) * Math.cos(pitch) * radius;
+    const smooth = dragging ? 14 : camMode === 'orbit' ? 5 : 3.2;
+    camera.position.x += (wantX - camera.position.x) * Math.min(1, dt * smooth);
+    camera.position.y += (wantY - camera.position.y) * Math.min(1, dt * smooth);
+    camera.position.z += (wantZ - camera.position.z) * Math.min(1, dt * smooth);
+    // never clip through the seabed
+    const floor = worldNow.terrain(camera.position.x, camera.position.z) + 0.45;
+    if (camera.position.y < floor) camera.position.y = floor;
+    camera.lookAt(camTarget);
 
     surface.position.y = 0.2;
     renderer.render(scene, camera);
@@ -385,17 +432,35 @@ export function buildScene(canvas) {
     camera.updateProjectionMatrix();
   }
 
-  function setCameraMode(mode, rov) {
-    if (mode === 'free') {
-      camera.position.set(rov.pos.x + 8, rov.pos.y + 4, rov.pos.z - 8);
-      controls.target.set(rov.pos.x, rov.pos.y, rov.pos.z);
-      controls.update();
+  function setCameraMode(next, rov) {
+    if (!BASE[next]) return;
+    camMode = next;
+    // a mode switch starts from that mode's canonical view
+    view.yaw = 0; view.pitch = null; view.zoom = 1;
+    // entering orbit: keep the current azimuth, but use the mode's 3/4 framing
+    if (next === 'orbit' && rov) {
+      const dx = camera.position.x - rov.pos.x;
+      const dz = camera.position.z - rov.pos.z;
+      if (Math.hypot(dx, dz) > 0.5) orbitAz = Math.atan2(dx, dz);
     }
   }
 
+  function getView() {
+    return {
+      mode: camMode,
+      yaw: +view.yaw.toFixed(3),
+      pitch: +(view.pitch ?? BASE[camMode].pitch).toFixed(3),
+      zoom: +view.zoom.toFixed(3),
+      dragging,
+      camera: [+camera.position.x.toFixed(2), +camera.position.y.toFixed(2), +camera.position.z.toFixed(2)],
+      azimuth: +THREE.MathUtils.radToDeg(Math.atan2(
+        camera.position.x - camTarget.x, camera.position.z - camTarget.z)).toFixed(1),
+    };
+  }
+
   return {
-    scene, camera, renderer, controls,
-    loadWorld, update, resize, setCameraMode, placeRov,
+    scene, camera, renderer,
+    loadWorld, update, resize, setCameraMode, placeRov, getView,
     get terrainMesh() { return terrain; },
   };
 }

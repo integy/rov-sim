@@ -17,8 +17,23 @@ No build step. Everything is vendored (three.js r1xx module, Blockly, Blockly me
 ## Test
 
 ```bash
-node test/levels.mjs     # headless: solves all 6 levels against the real physics + API
+node test/levels.mjs                        # 6 levels × 4 seeds, randomized water
+SEEDS=3,7,11,42,99,2024,555 node test/levels.mjs
 ```
+
+## Controls
+
+- **Right-drag** the 3D view to orbit around the ROV (works in every camera mode)
+- **Wheel** zooms, **double-click** resets the view; 追尾 / 環繞 / 俯視 switch the framing
+- Left-drag is deliberately inert so it can never fight a right-drag
+
+## Water
+
+Every run gets a fresh random current (seeded, so a run is reproducible if pinned):
+a mean flow per level plus 4 travelling sine lobes and a slow gust envelope
+(`CurrentField` in `js/rov.js`). `turbulence` in a level world is an RMS speed in m/s
+(e.g. L6: 0.55 m/s east + 0.3 RMS gusts). The ROV feels drag relative to the water,
+the HUD shows live 水流/流向, sensor blocks expose both, and the bubbles drift with it.
 
 ## Layout
 
@@ -44,7 +59,9 @@ node test/levels.mjs     # headless: solves all 6 levels against the real physic
 ## Status (2026-12-09)
 
 Done & verified in a real browser:
-- all 6 levels completable (headless `node` **and** in-page demo runs, 4× speed)
+- all 6 levels completable (headless `node` **and** in-page demo runs, 4× speed) across 7 random-current seeds
+- randomized water: mean current + turbulence + gusts, live HUD 水流/流向, sensor blocks, bubbles drift
+- right-drag orbit / wheel zoom / double-click reset in all 3 camera modes
 - Blockly → code → run path (dive/wait, while, if/else, log) — completes L1/L2
 - collision failure, stop mid-run, progress pill/localStorage, 3-column desktop layout (1440×900) + stacked <940 px
 - zero external network requests (Blockly media self-hosted, favicon added)

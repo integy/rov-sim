@@ -157,7 +157,8 @@ button { font-family: inherit; cursor: pointer; }
   position: relative; border: 1px solid var(--line); border-radius: 12px;
   overflow: hidden; background: #04161f; min-height: 0;
 }
-#scene { display: block; width: 100%; height: 100%; }
+#scene { display: block; width: 100%; height: 100%; cursor: default; }
+#scene.orbiting { cursor: grabbing; }
 
 .hud-top {
   position: absolute; top: 10px; left: 10px; display: flex; gap: 6px;

@@ -40,6 +40,8 @@ const DEFS = [
   { type: 'sen_x', message0: '位置 x (m)', output: 'Number', colour: COLOUR_SENSOR },
   { type: 'sen_z', message0: '位置 z (m)', output: 'Number', colour: COLOUR_SENSOR },
   { type: 'sen_time', message0: '任務時間 (s)', output: 'Number', colour: COLOUR_SENSOR },
+  { type: 'sen_current', message0: '水流速度 (m/s)', output: 'Number', colour: COLOUR_SENSOR, tooltip: 'ROV 位置嘅即時流速（含隨機湍流）' },
+  { type: 'sen_current_dir', message0: '水流方向 (°)', output: 'Number', colour: COLOUR_SENSOR, tooltip: '水流去向，0° = 向北，90° = 向東' },
 
   // ---------------- mission ----------------
   { type: 'rov_until', message0: '一直等到 %1', args0: [{ type: 'input_value', name: 'COND', check: 'Boolean' }], previousStatement: null, nextStatement: null, colour: COLOUR_MISSION, tooltip: '每幀檢查，條件成立才繼續（最多 120 秒）' },
@@ -87,6 +89,8 @@ export const TOOLBOX = {
         { kind: 'block', type: 'sen_x' },
         { kind: 'block', type: 'sen_z' },
         { kind: 'block', type: 'sen_time' },
+        { kind: 'block', type: 'sen_current' },
+        { kind: 'block', type: 'sen_current_dir' },
       ],
     },
     {
@@ -171,6 +175,8 @@ export function generate(workspace) {
       case 'sen_x': return 'rov.x()';
       case 'sen_z': return 'rov.z()';
       case 'sen_time': return 'rov.time()';
+      case 'sen_current': return 'rov.currentSpeed()';
+      case 'sen_current_dir': return 'rov.currentDir()';
       default: return '0';
     }
   }

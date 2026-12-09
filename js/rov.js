@@ -8,6 +8,62 @@ export const deg = r => ((r * 180) / Math.PI + 360) % 360;
 // first-order lag toward target (used for thrusters and heading response)
 const lag = (cur, target, dt, tau) => cur + (target - cur) * clamp(dt / tau, 0, 1);
 
+// small deterministic PRNG so a run's water can be replayed if needed
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Ocean current: a steady mean plus smooth, spatially-varying turbulence.
+// Each lobe is a travelling sine wave with its own direction, frequency and
+// phase, so the flow wanders like real water instead of pulsing uniformly.
+export class CurrentField {
+  constructor(base = { x: 0, z: 0 }, { seed = 1, turbulence = 0 } = {}) {
+    this.base = { x: +base.x || 0, z: +base.z || 0 };
+    this.turbulence = Math.max(0, +turbulence || 0);
+    const rnd = mulberry32((seed >>> 0) || 1);
+    this.lobes = [];
+    let norm = 0;
+    for (let i = 0; i < 4; i++) {
+      const ang = rnd() * Math.PI * 2;
+      const amp = 0.55 + rnd() * 0.45;
+      norm += amp;
+      this.lobes.push({
+        ux: Math.cos(ang), uz: Math.sin(ang),
+        w: 0.07 + rnd() * 0.23,          // rad/s: 10–90 s per cycle
+        p: rnd() * Math.PI * 2,
+        kx: (rnd() - 0.5) * 0.07,        // spatial phase drift
+        kz: (rnd() - 0.5) * 0.07,
+        amp,
+      });
+    }
+    this.norm = norm || 1;
+    // slow gust envelope: 0.45–1.0 of the nominal turbulence
+    this.gust = { w: 0.035 + rnd() * 0.03, p: rnd() * Math.PI * 2 };
+    this.last = { x: this.base.x, z: this.base.z };
+  }
+
+  sample(t, x = 0, z = 0) {
+    let dx = 0, dz = 0;
+    for (const l of this.lobes) {
+      const s = Math.sin(l.w * t + l.p + l.kx * x + l.kz * z);
+      dx += l.ux * l.amp * s;
+      dz += l.uz * l.amp * s;
+    }
+    const env = 0.62 + 0.38 * Math.sin(this.gust.w * t + this.gust.p);
+    // CAL makes `turbulence` read as an RMS speed: 0.3 → ~0.3 m/s typical,
+    // with gusts peaking near 2.5× that.
+    const CAL = 4.2;
+    const k = (this.turbulence * CAL * Math.max(0.15, env)) / this.norm;
+    this.last = { x: this.base.x + dx * k, z: this.base.z + dz * k };
+    return this.last;
+  }
+}
+
 export function defaultWorld() {
   return {
     // flat seabed unless a level supplies terrain(x,z)
@@ -24,6 +80,12 @@ export function defaultWorld() {
 export class Rov {
   constructor(world = defaultWorld()) {
     this.world = world;
+    // each attempt gets its own water unless the world pins a seed
+    this.currentField = new CurrentField(world.current || { x: 0, z: 0 }, {
+      seed: world.seed ?? ((Math.random() * 1e9) | 0),
+      turbulence: world.turbulence ?? 0,
+    });
+    this.currentNow = { x: 0, z: 0 };
     this.pos = { x: 0, y: -1, z: 0 };
     this.vel = { x: 0, y: 0, z: 0 };
     this.heading = 0;       // deg
@@ -59,6 +121,10 @@ export class Rov {
   get depth() { return -this.pos.y; }
   get altitude() { return this.pos.y - this.world.terrain(this.pos.x, this.pos.z); }
 
+  // current at the ROV right now (m/s, compass frame: x = east, z = north)
+  get currentSpeed() { return Math.hypot(this.currentNow.x, this.currentNow.z); }
+  get currentDir() { return this.currentSpeed < 0.02 ? 0 : deg(Math.atan2(this.currentNow.x, this.currentNow.z)); }
+
   // ---- sensors -------------------------------------------------------
   get sensors() {
     return {
@@ -69,6 +135,10 @@ export class Rov {
       sonar: this.sonar(),
       vertical: this.vel.y,
       speed: Math.hypot(this.vel.x, this.vel.z),
+      currentX: this.currentNow.x,
+      currentZ: this.currentNow.z,
+      currentSpeed: this.currentSpeed,
+      currentDir: this.currentDir,
     };
   }
 
@@ -161,6 +231,8 @@ export class Rov {
   step(dt, opts = {}) {
     dt = Math.min(dt, 0.05);
     this.time += dt;
+    // water moves: mean current + wandering turbulence, sampled where the ROV is
+    this.currentNow = this.currentField.sample(this.time, this.pos.x, this.pos.z);
 
     // thruster lag (six thrusters, ~0.22 s time constant)
     this.actual.surge = lag(this.actual.surge, this.cmd.surge, dt, 0.22);
@@ -177,7 +249,7 @@ export class Rov {
     let swayCmd = this.actual.sway;
 
     if (this.hold.station) {
-      const cur0 = this.world.current || { x: 0, z: 0 };
+      const cur0 = this.currentNow;
       const kp = 0.55, maxV = 1.15;
       let dvx = clamp(kp * (this.hold.station.x - this.pos.x), -maxV, maxV) - cur0.x;
       let dvz = clamp(kp * (this.hold.station.z - this.pos.z), -maxV, maxV) - cur0.z;
@@ -208,8 +280,8 @@ export class Rov {
     let ay = heaveCmd * thrustAcc;                       // +heave command = ascend in UI
     ay += buoyancy;
 
-    // ocean current (steady, level-defined)
-    const cur = this.world.current || { x: 0, z: 0 };
+    // ocean current (steady mean + turbulence, sampled above)
+    const cur = this.currentNow;
 
     const vx = this.vel.x - cur.x, vz = this.vel.z - cur.z;
     ax -= drag * vx + quad * vx * Math.abs(vx);

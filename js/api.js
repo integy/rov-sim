@@ -28,6 +28,8 @@ export function makeApi(rov, { yieldFrame, log = () => {} }) {
     sonar: () => rov.sonar(),
     pitch: () => rov.pitch,
     speed: () => Math.hypot(rov.vel.x, rov.vel.z),
+    currentSpeed: () => rov.currentSpeed,
+    currentDir: () => rov.currentDir,
     time: () => rov.time,
     x: () => rov.pos.x,
     z: () => rov.pos.z,
