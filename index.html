@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ROV-SIM · 水底機械人編程模擬器</title>
+<link rel="stylesheet" href="css/app.css" />
+<link rel="icon" href="icon.svg" />
+<script src="vendor/blockly.min.js"></script>
+<script type="importmap">
+{ "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">◉</span>
+    <div>
+      <h1>ROV-SIM</h1>
+      <p>水底機械人編程模擬器</p>
+    </div>
+  </div>
+  <nav class="levels" id="levelPills"></nav>
+  <div class="cam-group">
+    <button class="cam" data-cam="chase" title="追尾鏡頭">追尾</button>
+    <button class="cam" data-cam="orbit" title="自由環繞">環繞</button>
+    <button class="cam" data-cam="top" title="俯視">俯視</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel mission">
+    <div class="mission-head">
+      <span class="tag" id="missionTag">入門</span>
+      <h2 id="missionName">—</h2>
+    </div>
+    <p class="brief" id="missionBrief">—</p>
+    <div class="concept">學習重點：<b id="missionConcept">—</b></div>
+
+    <h3>任務目標</h3>
+    <ol class="objectives" id="objectiveList"></ol>
+
+    <h3>提示</h3>
+    <p class="hint" id="missionHint">—</p>
+
+    <div class="telemetry">
+      <div class="tel"><span>深度</span><b id="tDepth">0.0</b><i>m</i></div>
+      <div class="tel"><span>離底</span><b id="tAlt">0.0</b><i>m</i></div>
+      <div class="tel"><span>航向</span><b id="tHeading">0</b><i>°</i></div>
+      <div class="tel"><span>聲納</span><b id="tSonar">—</b><i>m</i></div>
+      <div class="tel"><span>速度</span><b id="tSpeed">0.0</b><i>m/s</i></div>
+      <div class="tel"><span>時間</span><b id="tTime">0.0</b><i>s</i></div>
+    </div>
+
+    <div class="depth-bar" title="水柱：深度 / 離底">
+      <div class="water-line"></div>
+      <div class="rov-dot" id="depthDot"></div>
+      <div class="seabed-line"></div>
+      <span class="db-label top">水面</span>
+      <span class="db-label bottom">海床</span>
+    </div>
+  </section>
+
+  <section class="viewport">
+    <canvas id="scene"></canvas>
+    <div class="hud-top">
+      <span class="pill" id="statusPill">待命</span>
+      <span class="pill ghost" id="progressPill">0%</span>
+    </div>
+    <div class="crosshair"></div>
+    <div class="sonar-arc" id="sonarArc"></div>
+    <div class="viewport-hint">拖曳＝環繞 · 滾輪＝縮放</div>
+  </section>
+
+  <section class="panel coding">
+    <div class="code-head">
+      <div class="tabs">
+        <button class="tab active" data-tab="blocks">積木</button>
+        <button class="tab" data-tab="code">程式碼</button>
+      </div>
+      <div class="actions">
+        <button id="runBtn" class="run">▶ 執行</button>
+        <button id="stopBtn" class="stop" disabled>■ 停止</button>
+      </div>
+    </div>
+    <div id="blocklyDiv"></div>
+    <pre id="codeView" class="code-view hidden"></pre>
+    <div class="editor-foot">
+      <button id="demoBtn" class="ghost-btn">插入示範解法</button>
+      <button id="clearBtn" class="ghost-btn">清空</button>
+      <label class="speed">速度
+        <select id="speedSel">
+          <option value="1">1×</option>
+          <option value="2" selected>2×</option>
+          <option value="4">4×</option>
+        </select>
+      </label>
+    </div>
+    <div class="console" id="console"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

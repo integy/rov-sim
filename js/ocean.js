@@ -1,0 +1,401 @@
+// Three.js scene: seabed, water, gates, pipeline, rocks, bubbles, ROV model.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const WATER = 0x0a3344;
+
+function sandColor(y, shallow) {
+  const c = new THREE.Color();
+  const t = THREE.MathUtils.clamp((y + 14) / 10, 0, 1);
+  c.setHSL(0.09, 0.22 + 0.05 * t, 0.28 + 0.12 * t);
+  return c;
+}
+
+export function buildScene(canvas) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(WATER);
+
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 400);
+  camera.position.set(9, -6, -10);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 2.5;
+  controls.maxDistance = 60;
+
+  // ---- lighting ------------------------------------------------------
+  const hemi = new THREE.HemisphereLight(0x8fd8ff, 0x06222c, 0.85);
+  scene.add(hemi);
+
+  const sun = new THREE.DirectionalLight(0xbfe9ff, 0.75);
+  sun.position.set(18, 40, 12);
+  scene.add(sun);
+
+  const ambient = new THREE.AmbientLight(0x2f6f88, 0.55);
+  scene.add(ambient);
+
+  // ---- water volume + surface ---------------------------------------
+  const fog = new THREE.FogExp2(WATER, 0.06);
+  scene.fog = fog;
+
+  const surfaceGeo = new THREE.PlaneGeometry(260, 260, 24, 24);
+  const surfaceMat = new THREE.MeshBasicMaterial({
+    color: 0x7fd6f0, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const surface = new THREE.Mesh(surfaceGeo, surfaceMat);
+  surface.rotation.x = -Math.PI / 2;
+  surface.position.y = 0.2;
+  scene.add(surface);
+
+  // ---- group containers (rebuilt per level) --------------------------
+  const worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+  const rovGroup = new THREE.Group();
+  scene.add(rovGroup);
+
+  let terrain = null;
+  let bubbles = null;
+  let tether = null;
+  let gateMats = [];
+  let props = [];
+
+  // ---- ROV model -----------------------------------------------------
+  const rovModel = new THREE.Group();
+  {
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf2c14e, metalness: 0.35, roughness: 0.45 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b3138, metalness: 0.6, roughness: 0.5 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, metalness: 0.4, roughness: 0.6 });
+
+    // buoyancy block on top
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.30, 0.62), bodyMat);
+    hull.position.set(0, 0.06, 0);
+    rovModel.add(hull);
+
+    const hull2 = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.20, 0.72), bodyMat);
+    hull2.position.set(0, 0.02, 0);
+    rovModel.add(hull2);
+
+    // open frame
+    const frameGeo = new THREE.BoxGeometry(0.95, 0.46, 0.78);
+    const frame = new THREE.Mesh(frameGeo, frameMat);
+    frame.material.wireframe = false;
+    frame.material.transparent = true;
+    frame.material.opacity = 0.06;
+    frame.position.y = -0.02;
+    rovModel.add(frame);
+
+    const bar = (w, h, d, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMat);
+      m.position.set(x, y, z); rovModel.add(m); return m;
+    };
+    bar(0.95, 0.05, 0.05, 0, -0.23, 0.38);
+    bar(0.95, 0.05, 0.05, 0, -0.23, -0.38);
+    bar(0.05, 0.05, 0.78, 0.46, -0.23, 0);
+    bar(0.05, 0.05, 0.78, -0.46, -0.23, 0);
+    bar(0.05, 0.42, 0.05, 0.46, 0.0, 0.38);
+    bar(0.05, 0.42, 0.05, -0.46, 0.0, 0.38);
+    bar(0.05, 0.42, 0.05, 0.46, 0.0, -0.38);
+    bar(0.05, 0.42, 0.05, -0.46, 0.0, -0.38);
+
+    // camera dome + lights
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 14), new THREE.MeshStandardMaterial({
+      color: 0x0d1116, metalness: 0.2, roughness: 0.15, emissive: 0x0a0f14,
+    }));
+    dome.position.set(0, -0.06, 0.36);
+    rovModel.add(dome);
+
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffe9a3, emissiveIntensity: 2.2 });
+    for (const sx of [-0.28, 0.28]) {
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.10, 14), lampMat);
+      lamp.rotation.x = Math.PI / 2;
+      lamp.position.set(sx, -0.05, 0.40);
+      rovModel.add(lamp);
+    }
+
+    // thruster pods (4 horizontal + 2 vertical)
+    const podGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.14, 14);
+    const addPod = (x, y, z, axis) => {
+      const pod = new THREE.Mesh(podGeo, trimMat);
+      pod.position.set(x, y, z);
+      if (axis === 'x') pod.rotation.z = Math.PI / 2;
+      if (axis === 'y') pod.rotation.x = 0;
+      if (axis === 'z') pod.rotation.x = Math.PI / 2;
+      rovModel.add(pod);
+      const prop = new THREE.Mesh(
+        new THREE.BoxGeometry(0.005, 0.15, 0.15),
+        new THREE.MeshStandardMaterial({ color: 0x9aa7b2, metalness: 0.7, roughness: 0.3, transparent: true, opacity: 0.9 })
+      );
+      prop.position.copy(pod.position);
+      if (axis === 'y') prop.rotation.set(Math.PI / 2, 0, 0);
+      if (axis === 'x') prop.rotation.set(0, 0, Math.PI / 2);
+      if (axis === 'z') prop.rotation.set(Math.PI / 2, 0, 0);
+      prop.userData.axis = axis;
+      rovModel.add(prop);
+      props.push(prop);
+    };
+    addPod(-0.44, -0.12, 0.33, 'z');
+    addPod(0.44, -0.12, 0.33, 'z');
+    addPod(-0.44, -0.12, -0.33, 'z');
+    addPod(0.44, -0.12, -0.33, 'z');
+    addPod(0, 0.20, 0.0, 'y');
+    addPod(0, -0.20, -0.20, 'y');
+
+    // manipulator sketch
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.22), frameMat);
+    arm.position.set(0, -0.26, 0.30);
+    rovModel.add(arm);
+  }
+  rovGroup.add(rovModel);
+
+  // headlight cone (helps read direction underwater)
+  const lightTargetObj = new THREE.Object3D();
+  lightTargetObj.position.set(0, -0.3, 6);
+  rovGroup.add(lightTargetObj);
+  const headlight = new THREE.SpotLight(0xfff0c0, 26, 22, Math.PI / 7, 0.45, 1.4);
+  headlight.position.set(0, -0.02, 0.5);
+  headlight.target = lightTargetObj;
+  rovGroup.add(headlight);
+
+  // ---- helpers -------------------------------------------------------
+  function buildTerrain(world) {
+    if (terrain) { worldGroup.remove(terrain); terrain.geometry.dispose(); terrain.material.dispose(); }
+    const size = 150, seg = 150;
+    const geo = new THREE.PlaneGeometry(size, size, seg, seg);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const colors = [];
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      // fade ridges beyond the play area so the horizon stays flat
+      const d = Math.hypot(x, z);
+      const blend = d < 45 ? 1 : Math.max(0, 1 - (d - 45) / 30);
+      const h = world.terrain(x, z);
+      const flatH = world.terrain(0, 0);
+      const y = flatH + (h - flatH) * blend;
+      pos.setY(i, y);
+      const c = sandColor(y);
+      colors.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.02 });
+    terrain = new THREE.Mesh(geo, mat);
+    terrain.receiveShadow = true;
+    worldGroup.add(terrain);
+    return terrain;
+  }
+
+  function clearWorld() {
+    while (worldGroup.children.length) {
+      const c = worldGroup.children.pop();
+      c.traverse?.((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+          else o.material.dispose();
+        }
+      });
+    }
+    gateMats = [];
+    if (bubbles) { scene.remove(bubbles); bubbles.geometry.dispose(); bubbles.material.dispose(); bubbles = null; }
+    if (tether) { scene.remove(tether); tether.geometry.dispose(); tether.material.dispose(); tether = null; }
+  }
+
+  function buildObstacles(world) {
+    const gateMat = new THREE.MeshStandardMaterial({ color: 0xff7a29, metalness: 0.25, roughness: 0.6, emissive: 0x3a1400 });
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x9fb3bd, metalness: 0.75, roughness: 0.35 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x4a5560, roughness: 0.95, metalness: 0.02 });
+
+    for (const o of world.obstacles) {
+      let mesh;
+      if (o.type === 'box') {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(o.hx * 2, o.hy * 2, o.hz * 2), o.label === 'pipeline' ? pipeMat : gateMat);
+        mesh.position.set(o.cx, o.cy, o.cz);
+        if (o.label !== 'pipeline') { gateMats.push(mesh.material); }
+      } else {
+        mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(o.r, 1), rockMat);
+        mesh.position.set(o.cx, o.cy, o.cz);
+        mesh.scale.set(1, 0.8, 1);
+        // jitter vertices for a natural silhouette
+        const p = mesh.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const k = 0.78 + 0.35 * Math.abs(Math.sin(i * 12.9898 + o.cx));
+          p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+        }
+        mesh.geometry.computeVertexNormals();
+      }
+      worldGroup.add(mesh);
+    }
+
+    // waypoint markers (level 4): translucent rings at depth
+    return world;
+  }
+
+  function buildWaypoints(level) {
+    if (!level.waypoints) return;
+    const mat = new THREE.MeshBasicMaterial({ color: 0x51f0c8, transparent: true, opacity: 0.55 });
+    for (const wp of level.waypoints) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.06, 8, 28), mat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(wp.x, -wp.depth, wp.z);
+      worldGroup.add(ring);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 6, 6), mat);
+      beam.position.set(wp.x, -wp.depth + 3, wp.z);
+      worldGroup.add(beam);
+    }
+  }
+
+  function buildBubbles(seed = 1) {
+    const n = 320;
+    const geo = new THREE.BufferGeometry();
+    const arr = new Float32Array(n * 3);
+    const speeds = new Float32Array(n);
+    let s = seed;
+    const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    for (let i = 0; i < n; i++) {
+      arr[i * 3] = (rnd() - 0.5) * 70;
+      arr[i * 3 + 1] = -rnd() * 14;
+      arr[i * 3 + 2] = (rnd() - 0.5) * 90;
+      speeds[i] = 0.25 + rnd() * 0.55;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    geo.userData.speeds = speeds;
+    const mat = new THREE.PointsMaterial({ color: 0xcdeff8, size: 0.09, transparent: true, opacity: 0.5, depthWrite: false });
+    bubbles = new THREE.Points(geo, mat);
+    scene.add(bubbles);
+  }
+
+  function buildTether() {
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const mat = new THREE.LineBasicMaterial({ color: 0x8fa6b2, transparent: true, opacity: 0.5 });
+    tether = new THREE.Line(geo, mat);
+    scene.add(tether);
+  }
+
+  // ---- per-level setup ----------------------------------------------
+  function loadWorld(level, rov) {
+    clearWorld();
+    buildTerrain(level._world);
+    buildObstacles(level._world);
+    buildWaypoints(level);
+    buildBubbles(level.id * 977 + 13);
+    buildTether();
+    fog.density = level._world.fog ?? 0.06;
+    hemi.intensity = 0.35 + (level._world.ambient ?? 0.5) * 0.9;
+    ambient.intensity = 0.25 + (level._world.ambient ?? 0.5) * 0.5;
+    placeRov(rov);
+  }
+
+  function placeRov(rov) {
+    rovGroup.position.set(rov.pos.x, rov.pos.y, rov.pos.z);
+    rovGroup.rotation.set(0, THREE.MathUtils.degToRad(-rov.heading), 0);
+  }
+
+  // ---- frame update --------------------------------------------------
+  const tmp = new THREE.Vector3();
+  let bubbleClock = 0;
+
+  function update(dt, rov, opts = {}) {
+    rovGroup.position.set(rov.pos.x, rov.pos.y, rov.pos.z);
+    rovGroup.rotation.set(
+      THREE.MathUtils.degToRad(rov.pitch) * 0.35,
+      THREE.MathUtils.degToRad(-rov.heading),
+      THREE.MathUtils.degToRad(rov.roll)
+    );
+
+    // props: spin with commanded thrust, small idle wobble
+    const cmds = { y: Math.abs(rov.actual.heave) + 0.06, z: Math.abs(rov.actual.surge) + 0.06, x: Math.abs(rov.actual.sway) + 0.06 };
+    for (const prop of props) {
+      const a = prop.userData.axis;
+      const spin = (cmds[a] || 0.06) * (rov.actual.surge + rov.actual.sway + rov.actual.heave >= 0 ? 1 : -1) * 26 * dt;
+      prop.rotation.y += spin;
+    }
+
+    // bubbles rise + wrap, gentle lateral sway
+    if (bubbles) {
+      bubbleClock += dt;
+      const p = bubbles.geometry.attributes.position;
+      const sp = bubbles.geometry.userData.speeds;
+      for (let i = 0; i < p.count; i++) {
+        let y = p.getY(i) + sp[i] * dt;
+        let x = p.getX(i) + Math.sin(bubbleClock * 0.6 + i) * 0.06 * dt;
+        if (y > 0) { y = -14 - Math.random() * 2; x = (Math.random() - 0.5) * 70; }
+        p.setY(i, y); p.setX(i, x);
+      }
+      p.needsUpdate = true;
+    }
+
+    // tether: catenary from the surface origin to the ROV
+    if (tether) {
+      const pts = [];
+      const a = new THREE.Vector3(0, 0, 0);
+      const b = new THREE.Vector3(rov.pos.x, rov.pos.y, rov.pos.z);
+      const sag = Math.min(2.5, a.distanceTo(b) * 0.12);
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20;
+        const p = a.clone().lerp(b, t);
+        p.y -= Math.sin(t * Math.PI) * sag;
+        pts.push(p);
+      }
+      tether.geometry.setFromPoints(pts);
+    }
+
+    // waypoint rings pulse
+    for (const c of worldGroup.children) {
+      if (c.geometry && c.geometry.type === 'TorusGeometry') {
+        const s = 1 + Math.sin(bubbleClock * 2.2) * 0.06;
+        c.scale.set(s, s, s);
+      }
+    }
+
+    // camera handling
+    if (opts.camera === 'chase') {
+      controls.enabled = false;
+      const back = new THREE.Vector3(-Math.sin(THREE.MathUtils.degToRad(rov.heading)), 0, -Math.cos(THREE.MathUtils.degToRad(rov.heading)));
+      const want = new THREE.Vector3(rov.pos.x, rov.pos.y, rov.pos.z)
+        .add(back.multiplyScalar(4.6))
+        .add(new THREE.Vector3(0, 1.7, 0));
+      camera.position.lerp(want, Math.min(1, dt * 3.2));
+      tmp.set(rov.pos.x, rov.pos.y + 0.2, rov.pos.z);
+      camera.lookAt(tmp);
+    } else if (opts.camera === 'top') {
+      controls.enabled = false;
+      camera.position.lerp(new THREE.Vector3(rov.pos.x, rov.pos.y + 16, rov.pos.z + 0.01), Math.min(1, dt * 3));
+      camera.lookAt(rov.pos.x, rov.pos.y, rov.pos.z);
+    } else {
+      controls.enabled = true;
+      if (opts.followOrbit !== false) controls.target.lerp(new THREE.Vector3(rov.pos.x, rov.pos.y, rov.pos.z), Math.min(1, dt * 4));
+      controls.update();
+    }
+
+    surface.position.y = 0.2;
+    renderer.render(scene, camera);
+  }
+
+  function resize(w, h) {
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  function setCameraMode(mode, rov) {
+    if (mode === 'free') {
+      camera.position.set(rov.pos.x + 8, rov.pos.y + 4, rov.pos.z - 8);
+      controls.target.set(rov.pos.x, rov.pos.y, rov.pos.z);
+      controls.update();
+    }
+  }
+
+  return {
+    scene, camera, renderer, controls,
+    loadWorld, update, resize, setCameraMode, placeRov,
+    get terrainMesh() { return terrain; },
+  };
+}

@@ -1,0 +1,94 @@
+// Headless sweep: proves every mission is completable with the documented API.
+// node test/levels.mjs
+import { Rov } from '../js/rov.js';
+import { LEVELS, Mission } from '../js/levels.js';
+import { makeApi } from '../js/api.js';
+
+const DT = 1 / 120;
+
+// A representative "good" program per level, written against the same API the
+// blocks compile to. If a level cannot be solved here, it cannot be solved in
+// the browser either.
+const PROGRAMS = {
+  1: async (a) => { await a.diveTo(5); await a.wait(4.5); },
+  2: async (a) => { await a.diveTo(5); await a.holdHeading(0); await a.reach(0, 18, 2.0); await a.stop(); },
+  3: async (a) => {
+    await a.ascendToAlt(1.5); await a.holdHeading(0);
+    await a.reach(0, 15, 3.2); await a.reach(0, 30, 3.2); await a.reach(0, 45, 3.2);
+    await a.stop();
+  },
+  4: async (a) => {
+    for (const wp of [[12, 20, 6], [-8, 34, 8], [0, 48, 5]]) {
+      await a.diveTo(wp[2], 0.6);
+      await a.reach(wp[0], wp[1], 1.8);
+    }
+    await a.stop();
+  },
+  5: async (a) => {
+    await a.ascendToAlt(2); await a.holdHeading(0);
+    await a.reach(0, 20, 2.0); await a.reach(0, 45, 2.0); await a.reach(0, 70, 2.0);
+    await a.stop();
+  },
+  6: async (a) => { await a.station(0, 25); await a.diveTo(6, 0.4); await a.wait(16); },
+};
+
+async function runLevel(level) {
+  const world = level.world();
+  const rov = new Rov(world);
+  rov.reset(level.start);
+  const mission = new Mission(level);
+
+  let resolveFrame = null;
+  const yieldFrame = () => new Promise((r) => { resolveFrame = r; });
+
+  const logs = [];
+  const api = makeApi(rov, { yieldFrame, log: (m) => logs.push(m) });
+
+  let finished = false, error = null;
+  const prog = PROGRAMS[level.id](api)
+    .then(() => { finished = true; })
+    .catch((e) => { finished = true; error = e; });
+
+  let steps = 0;
+  const maxSteps = 120 * 400; // 400 s of sim time
+  while (!finished && !mission.done && !mission.failed && steps < maxSteps) {
+    rov.step(DT);
+    mission.check({ ...rov.sensors, pos: rov.pos, collided: rov.collided, collisionWith: rov.collisionWith }, DT);
+    steps++;
+    const r = resolveFrame; resolveFrame = null; if (r) r();
+    await new Promise((res) => setImmediate(res));
+  }
+  await new Promise((res) => setImmediate(res));
+
+  return {
+    id: level.id,
+    name: level.name,
+    ok: mission.done,
+    failed: mission.failed,
+    reason: mission.reason,
+    objectivesDone: `${mission.index}/${level.objectives.length}`,
+    simTime: +rov.time.toFixed(1),
+    pos: [+rov.pos.x.toFixed(1), +rov.pos.y.toFixed(1), +rov.pos.z.toFixed(1)],
+    depth: +rov.depth.toFixed(2),
+    alt: +rov.altitude.toFixed(2),
+    collided: rov.collided,
+    error: error ? error.message : null,
+  };
+}
+
+const results = [];
+for (const lv of LEVELS) results.push(await runLevel(lv));
+
+let pass = 0;
+for (const r of results) {
+  if (r.ok) pass++;
+  console.log(
+    `${r.ok ? 'PASS' : 'FAIL'}  L${r.id} ${r.name.padEnd(6)} ` +
+    `obj ${r.objectivesDone.padEnd(4)} t=${r.simTime}s pos=${JSON.stringify(r.pos)} ` +
+    `depth=${r.depth} alt=${r.alt}` +
+    (r.reason ? `  reason=${r.reason}` : '') +
+    (r.error ? `  err=${r.error}` : '')
+  );
+}
+console.log(`\n${pass}/${results.length} levels solvable`);
+process.exit(pass === results.length ? 0 : 1);
